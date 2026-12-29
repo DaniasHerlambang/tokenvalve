@@ -20,6 +20,10 @@
   <img src="https://img.shields.io/badge/License-MIT-slate" alt="MIT License">
 </p>
 
+<p align="center">
+  <img src="assets/demo.gif" alt="TokenValve Live Demo" width="820">
+</p>
+
 ---
 
 ### Why TokenValve?
@@ -106,6 +110,12 @@ print(resp.choices[0].message.content)
 ```
 
 Tools: `tokenvalve_stats`, `tokenvalve_list_routes`, `tokenvalve_list_keys`, `tokenvalve_create_key`, `tokenvalve_recent_logs`.
+
+---
+
+### n8n Integration
+
+Import [`integrations/n8n/workflow-example.json`](integrations/n8n/workflow-example.json) into n8n to route AI agent workflows through TokenValve with hard USD budget caps and zero-cost prompt caching.
 
 ---
 
