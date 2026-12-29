@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TokenValve — Sub-Millisecond Rust LLM Gateway &amp; Cost Guard</title>
+  <style>
+    :root { --bg:#070b14; --surface:#0e1526; --surface2:#151f37; --border:#233153; --text:#ecf2ff; --muted:#8fa1c2; --accent:#10b981; --accent2:#38bdf8; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(circle at 10% 0%, #0d2b24 0%, var(--bg) 50%); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif; min-height:100vh; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:16px 28px; border-bottom:1px solid var(--border); background:rgba(7,11,20,.88); backdrop-filter:blur(10px); position:sticky; top:0; z-index:20; }
+    .brand { display:flex; align-items:center; gap:12px; font-weight:800; font-size:18px; }
+    .badge { font-size:11px; padding:3px 9px; border-radius:999px; background:rgba(16,185,129,.15); color:#6ee7b7; border:1px solid rgba(16,185,129,.4); }
+    .nav { display:flex; gap:8px; flex-wrap:wrap; }
+    .tab { background:transparent; color:var(--muted); border:1px solid transparent; padding:8px 14px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px; }
+    .tab.active, .tab:hover { color:var(--text); background:var(--surface2); border-color:var(--border); }
+    .wrap { max-width:1280px; margin:0 auto; padding:24px 28px 60px; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:14px; margin-bottom:22px; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; }
+    .klabel { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+    .kval { font-size:26px; font-weight:800; margin-top:6px; }
+    .ok { color:var(--accent); } .cyan { color:var(--accent2); } .warn { color:var(--warn); }
+    .split { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media (max-width:900px) { .split { grid-template-columns:1fr; } }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-size:11px; text-transform:uppercase; }
+    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+    .pill { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; display:inline-block; }
+    .pill.hit { background:rgba(16,185,129,.18); color:#34d399; }
+    .pill.miss { background:rgba(56,189,248,.16); color:#7dd3fc; }
+    .pill.fo { background:rgba(245,158,11,.18); color:#fbbf24; }
+    input, select, textarea { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:13px; margin:4px 0 10px; }
+    label { font-size:12px; color:var(--muted); font-weight:600; }
+    .btn { background:linear-gradient(135deg,#10b981,#059669); color:#fff; border:none; padding:9px 14px; border-radius:8px; font-weight:700; cursor:pointer; font-size:13px; }
+    .btn.sec { background:var(--surface2); border:1px solid var(--border); color:var(--text); }
+    .btn.danger { background:rgba(239,68,68,.15); border:1px solid rgba(239,68,68,.4); color:#fca5a5; padding:5px 9px; font-size:12px; }
+    pre { background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px; overflow:auto; font-size:12px; white-space:pre-wrap; }
+    .hidden { display:none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+        <rect width="32" height="32" rx="8" fill="url(#tv)"/>
+        <path d="M9 10h14M16 10v13M11 19l5 4 5-4" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <defs><linearGradient id="tv" x1="0" y1="0" x2="32" y2="32"><stop stop-color="#10b981"/><stop offset="1" stop-color="#0284c7"/></linearGradient></defs>
+      </svg>
+      <span>TokenValve</span>
+      <span class="badge">OPENAI-COMPAT · COST GUARD · MCP</span>
+    </div>
+    <div class="nav">
+      <button class="tab active" onclick="showTab('logs',this)">Live Traffic</button>
+      <button class="tab" onclick="showTab('routes',this)">Provider Routes</button>
+      <button class="tab" onclick="showTab('keys',this)">Virtual Keys &amp; Budgets</button>
+      <button class="tab" onclick="showTab('play',this)">Playground &amp; SDK</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="kpis">
+      <div class="card"><div class="klabel">Total Requests</div><div class="kval" id="k-req">-</div></div>
+      <div class="card"><div class="klabel">Total Spend</div><div class="kval warn" id="k-spend">-</div></div>
+      <div class="card"><div class="klabel">Cache Saved</div><div class="kval ok" id="k-saved">-</div></div>
+      <div class="card"><div class="klabel">Cache Hit Rate</div><div class="kval cyan" id="k-hit">-</div></div>
+      <div class="card"><div class="klabel">Failovers</div><div class="kval" id="k-fo">-</div></div>
+      <div class="card"><div class="klabel">Avg Latency</div><div class="kval" id="k-lat">-</div></div>
+    </div>
+
+    <section id="tab-logs">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h2 style="margin:0;font-size:17px;">Recent LLM Proxy Logs</h2>
+          <div style="display:flex;gap:8px;">
+            <button class="btn sec" onclick="quickTest()">Test Proxy (local-demo)</button>
+            <button class="btn" onclick="refreshAll()">Refresh</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Model</th><th>Provider</th><th>Key</th><th>Cache / Failover</th><th>Tokens</th><th>Cost</th><th>Latency</th></tr></thead>
+          <tbody id="logs-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-routes" class="hidden">
+      <div class="split">
+        <div class="card">
+          <h2 style="margin-top:0;font-size:17px;">Add Upstream Route (Fallback Chain)</h2>
+          <form onsubmit="addRoute(event)">
+            <label>Model Alias (what clients pass in `model`)</label>
+            <input id="r-alias" placeholder="gpt-4o-mini" required />
+            <label>Provider Name (openai, groq, openrouter, gemini, ollama, mock)</label>
+            <input id="r-prov" placeholder="openai" required />
+            <label>Upstream Base URL</label>
+            <input id="r-url" placeholder="https://api.openai.com/v1" required />
+            <label>Upstream Model ID</label>
+            <input id="r-model" placeholder="gpt-4o-mini" required />
+            <label>API Key Env Var (e.g. OPENAI_API_KEY)</label>
+            <input id="r-key" placeholder="OPENAI_API_KEY" />
+            <label>Priority (lower runs first; higher = automatic fallback)</label>
+            <input id="r-prio" type="number" value="10" />
+            <button class="btn" type="submit">Add Route</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2 style="margin-top:0;font-size:17px;">Active Routing Table</h2>
+          <div id="routes-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-keys" class="hidden">
+      <div class="split">
+        <div class="card">
+          <h2 style="margin-top:0;font-size:17px;">Issue Budget-Capped Virtual Key</h2>
+          <form onsubmit="addKey(event)">
+            <label>App / Team Name</label>
+            <input id="vk-name" placeholder="Customer Support Bot" required />
+            <label>Daily Hard Cap (USD)</label>
+            <input id="vk-day" type="number" step="0.01" value="5.00" />
+            <label>Monthly Hard Cap (USD)</label>
+            <input id="vk-mon" type="number" step="0.01" value="50.00" />
+            <label>Rate Limit (Requests / Minute)</label>
+            <input id="vk-rpm" type="number" value="60" />
+            <button class="btn" type="submit">Create Virtual Key</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2 style="margin-top:0;font-size:17px;">Issued Virtual Keys</h2>
+          <div id="keys-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-play" class="hidden">
+      <div class="split">
+        <div class="card">
+          <h2 style="margin-top:0;font-size:17px;">Live Proxy Playground</h2>
+          <label>Model Alias</label>
+          <input id="p-model" value="local-demo" />
+          <label>Prompt</label>
+          <textarea id="p-prompt" rows="3">Explain why single-binary Rust LLM gateways beat Python proxies.</textarea>
+          <button class="btn" onclick="runPlay()">Send /v1/chat/completions</button>
+          <pre id="p-out" class="mono" style="margin-top:12px;">Click Send twice to see Cache HIT (0ms, $0.00)!</pre>
+        </div>
+        <div class="card">
+          <h2 style="margin-top:0;font-size:17px;">Drop-in OpenAI SDK &amp; MCP</h2>
+          <pre class="mono" id="sdk-code"></pre>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const base = window.location.origin;
+    function showTab(name, btn) {
+      document.querySelectorAll('section').forEach(s => s.classList.add('hidden'));
+      document.getElementById('tab-' + name).classList.remove('hidden');
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      refreshAll();
+    }
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+    async function refreshAll() {
+      const [stats, logs, routes, keys] = await Promise.all([
+        fetch('/api/stats').then(r => r.json()),
+        fetch('/api/logs?limit=40').then(r => r.json()),
+        fetch('/api/routes').then(r => r.json()),
+        fetch('/api/keys').then(r => r.json()),
+      ]);
+      document.getElementById('k-req').textContent = stats.total_requests;
+      document.getElementById('k-spend').textContent = '$' + Number(stats.total_spend_usd).toFixed(5);
+      document.getElementById('k-saved').textContent = '$' + Number(stats.total_saved_usd).toFixed(5);
+      document.getElementById('k-hit').textContent = stats.cache_hit_rate_pct + '%';
+      document.getElementById('k-fo').textContent = stats.failovers;
+      document.getElementById('k-lat').textContent = stats.avg_latency_ms + ' ms';
+
+      document.getElementById('logs-body').innerHTML = (logs.logs || []).map(l => `<tr>
+        <td class="mono">${esc(l.requested_model)}</td>
+        <td>${esc(l.provider_used)}</td>
+        <td style="color:var(--muted)">${esc(l.key_name)}</td>
+        <td>${l.cache_hit ? '<span class="pill hit">CACHE HIT</span>' : '<span class="pill miss">LIVE</span>'} ${l.failover_used ? '<span class="pill fo">FAILOVER</span>' : ''}</td>
+        <td class="mono">${l.prompt_tokens}+${l.completion_tokens}</td>
+        <td class="mono">$${Number(l.cost_usd).toFixed(6)}</td>
+        <td class="mono">${l.latency_ms} ms</td>
+      </tr>`).join('') || '<tr><td colspan="7" style="color:var(--muted)">No proxy traffic yet. Click "Test Proxy (local-demo)" above!</td></tr>';
+
+      document.getElementById('routes-list').innerHTML = (routes.routes || []).map(r => `<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div><strong>${esc(r.alias)}</strong> <span class="pill miss">prio ${r.priority}</span><div class="mono" style="color:var(--muted);margin-top:4px;">${esc(r.provider)} → ${esc(r.upstream_model)} (${esc(r.base_url)})</div></div>
+        <button class="btn danger" onclick="delRoute('${esc(r.id)}')">Delete</button>
+      </div>`).join('');
+
+      const firstKey = (keys.keys || [])[0]?.key_value || 'tv_your_virtual_key';
+      document.getElementById('keys-list').innerHTML = (keys.keys || []).map(k => `<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>${esc(k.name)}</strong><button class="btn danger" onclick="delKey('${esc(k.id)}')">Revoke</button></div>
+        <div class="mono ok" style="margin:6px 0;">${esc(k.key_value)}</div>
+        <div style="font-size:12px;color:var(--muted);">Today: $${k.spent_today_usd.toFixed(4)} / $${k.daily_budget_usd.toFixed(2)} · Month: $${k.spent_month_usd.toFixed(4)} / $${k.monthly_budget_usd.toFixed(2)} · ${k.rpm_limit} RPM</div>
+      </div>`).join('');
+
+      document.getElementById('sdk-code').textContent =
+`from openai import OpenAI
+
+client = OpenAI(
+    base_url="${base}/v1",
+    api_key="${firstKey}",
+)
+resp = client.chat.completions.create(
+    model="local-demo",
+    temperature=0,
+    messages=[{"role": "user", "content": "Hello TokenValve!"}],
+)
+print(resp.choices[0].message.content)`;
+    }
+
+    async function quickTest() {
+      await fetch('/v1/chat/completions', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ model:'local-demo', temperature:0, messages:[{role:'user',content:'Hello TokenValve!'}] })
+      });
+      refreshAll();
+    }
+
+    async function runPlay() {
+      const res = await fetch('/v1/chat/completions', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          model: document.getElementById('p-model').value,
+          temperature: 0,
+          messages: [{ role:'user', content: document.getElementById('p-prompt').value }]
+        })
+      });
+      const cache = res.headers.get('x-tokenvalve-cache');
+      const prov = res.headers.get('x-tokenvalve-provider');
+      const data = await res.json();
+      document.getElementById('p-out').textContent = `// Cache: ${cache} | Provider: ${prov}\n` + JSON.stringify(data, null, 2);
+      refreshAll();
+    }
+
+    async function addRoute(e) {
+      e.preventDefault();
+      await fetch('/api/routes', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          alias: document.getElementById('r-alias').value,
+          provider: document.getElementById('r-prov').value,
+          base_url: document.getElementById('r-url').value,
+          upstream_model: document.getElementById('r-model').value,
+          api_key_env: document.getElementById('r-key').value,
+          priority: Number(document.getElementById('r-prio').value || 10)
+        })
+      });
+      e.target.reset(); refreshAll();
+    }
+
+    async function delRoute(id) { await fetch('/api/routes/' + id, { method:'DELETE' }); refreshAll(); }
+
+    async function addKey(e) {
+      e.preventDefault();
+      await fetch('/api/keys', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          name: document.getElementById('vk-name').value,
+          daily_budget_usd: Number(document.getElementById('vk-day').value),
+          monthly_budget_usd: Number(document.getElementById('vk-mon').value),
+          rpm_limit: Number(document.getElementById('vk-rpm').value)
+        })
+      });
+      e.target.reset(); refreshAll();
+    }
+
+    async function delKey(id) { await fetch('/api/keys/' + id, { method:'DELETE' }); refreshAll(); }
+
+    refreshAll();
+    setInterval(refreshAll, 5000);
+  </script>
+</body>
+</html>

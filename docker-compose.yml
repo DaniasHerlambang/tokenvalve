@@ -1,0 +1,18 @@
+services:
+  tokenvalve:
+    build: .
+    image: ghcr.io/daniasherlambang/tokenvalve:latest
+    container_name: tokenvalve
+    restart: unless-stopped
+    ports:
+      - "8789:8789"
+    environment:
+      - TOKENVALVE_DB=/data/tokenvalve.db
+      # - OPENAI_API_KEY=sk-...
+      # - OPENROUTER_API_KEY=sk-or-...
+      # - GROQ_API_KEY=gsk_...
+    volumes:
+      - tokenvalve_data:/data
+
+volumes:
+  tokenvalve_data:
